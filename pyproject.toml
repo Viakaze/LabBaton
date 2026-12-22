@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "labbaton"
+version = "0.1.0"
+description = "Local research orchestration with reviewable Codex tasks and optional SSH GPU jobs"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "LabBaton contributors"}]
+dependencies = []
+keywords = ["research", "codex", "mcp", "experiments", "ssh"]
+
+[project.scripts]
+labbaton = "labbaton.__main__:main"
+
+[tool.setuptools]
+packages = ["labbaton"]
+
+[tool.setuptools.package-data]
+labbaton = ["SKILL.md", "dashboard.html"]
+
+[tool.ruff]
+line-length = 100

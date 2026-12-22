@@ -1,0 +1,11 @@
+# Trust and privacy
+
+LabBaton is a single-user research tool for trusted machines. Treat connecting an MCP client as granting access to the projects in this LabBaton instance. The socket is local. There is no tenant isolation, role-based authorization or per-project access control. Use separate OS accounts for distinct trust domains.
+
+- **Default installation.** The synthetic worker does not call a model. SSH is independently configured and initially off. A configured SSH target can still be used with a simulated model. The isolated `labbaton demo` command never uses either live backend.
+- **Model access.** Live prompts, files and tool results may be shared with the configured model provider. A read-only filesystem policy limits writes. It does not prevent reading sensitive files. An isolated copy protects edits to the originals but is not a confidentiality boundary. Use only material authorized for the provider.
+- **Remote execution.** A verified SSH alias is a trust decision. Inspect every script, import, parameter, output path and destination. Treat a submission as code execution with that account's permissions. Manifest review can be performed by the same client that prepared it. Use a dedicated, minimally privileged account and a separate environment for untrusted code. Never paste passwords or private keys into prompts or settings.
+- **Private state.** Keep `LABBATON_HOME` outside all repositories, synced folders and shared drives. It can contain prompts, project locations, names, model choices, remote host details, experimental data, audit history, logs and complete integration configuration backups. Other MCP entries in those backups can include credentials. Never publish this directory, the dashboard, local policy, raw terminal transcripts, authentication files, job receipts or environment dumps. A filename filter cannot recognize every secret.
+- **Delivery.** Optional notifications send event numbers and a project key to the original conversation. Use neutral project IDs. Verify evidence after each notification. Neither messages nor file contents grant new permissions.
+
+Report suspected issues through GitHub private vulnerability reporting if available. Otherwise open a minimal issue requesting private contact. Omit sensitive details, credentials, personal information and unredacted logs. Use synthetic reproductions.

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LabBaton</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:40px 5% 60px;max-width:1640px;background:#f4f6f7;color:#18323f;font:15px/1.6 system-ui,sans-serif}
+header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+small,footer,aside{color:#516871}small{font:600 12px ui-monospace,monospace;letter-spacing:1.6px}
+h1{font-size:32px;margin:6px 0}main{overflow-x:auto;border-radius:12px;border:1px solid #dce3e5;background:white}
+nav{margin:24px 0 15px}input,select,button{padding:10px 12px;border-radius:8px;border:1px solid #cedada;background:white;color:#163044;font:inherit}button{cursor:pointer}
+table{width:100%;border-collapse:collapse;min-width:880px}td,th{padding:15px 12px;text-align:left;border-bottom:1px solid #e6eaef;vertical-align:top}
+th{background:#14454e;color:white;font-size:13px;font-weight:550;white-space:nowrap}tr:last-child td{border-bottom:0}
+td:nth-child(2),td:nth-child(6){font:13px/1.7 ui-monospace,monospace}td:nth-child(3){white-space:nowrap;font-weight:600}
+td:nth-child(4){max-width:490px;word-break:break-word}td:last-child{white-space:nowrap}a{color:#10665e}tr:hover{background:#f9fbfc}
+tr[data-state=review] td:nth-child(3){color:#9e5508}tr[data-state=running] td:nth-child(3){color:#1454a0}
+tr[data-state=accepted] td:nth-child(3){color:#007067}tr[data-state=failed] td:nth-child(3),tr[data-state=uncertain] td:nth-child(3){color:#a32225}
+footer{margin-top:16px;font-size:13px}#query{min-width:265px}
+</style></head>
+<body><header><div><small>LOCAL RESEARCH QUEUE</small><h1>LabBaton</h1></div><aside>Tasks &amp; experiments<br>Snapshot · {{TIME}}</aside></header>
+<nav><div><input id="query" placeholder="Project, work ID, task or PID"> <select id="pick"><option value="">All states</option></select></div><div><span id="count"></span>　<button onclick="location.reload()">Refresh</button></div></nav>
+<main><table><thead><tr><th>Project</th><th>Work record</th><th>State</th><th>Goal</th><th>Effort / worker</th><th>PID</th><th>Updated</th></tr></thead><tbody>{{ROWS}}</tbody></table></main>
+<footer><span>Latest 250 items. Select a work ID to see its local record. Completed PIDs are historical.</span><span>Refreshes every 30s when unfiltered</span></footer>
+<script>
+const rows=[...document.querySelectorAll('tbody tr')], pick=document.querySelector('#pick'),query=document.querySelector('#query');
+for(const label of new Set(rows.map(r=>r.cells[2].textContent)))pick.add(new Option(label,label));
+function filter(){let n=0;for(const r of rows){r.hidden=!!((pick.value && r.cells[2].textContent!==pick.value)|| !r.textContent.toLowerCase().includes(query.value.toLowerCase()));if(!r.hidden)n++} document.querySelector('#count').textContent=n+' / '+rows.length+' items'}
+query.oninput=pick.onchange=filter;filter();setInterval(()=>{if(!pick.value&&!query.value&&!document.hidden)location.reload()},30000);
+</script></body></html>
