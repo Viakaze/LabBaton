@@ -49,3 +49,17 @@ index.html
 *.spdx.json
 *.cdx.json
 *.dist-info/
+
+# Local profiles, state and installation material
+personal/
+private/
+*-Private/
+desktop.json
+servers.json
+*.plist
+*.jsonl
+*.bak
+*.patch
+*.diff
+*.p12
+*.pfx

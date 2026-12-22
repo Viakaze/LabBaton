@@ -194,6 +194,8 @@ def main():
         ("tools", "Print public MCP tool schemas"),
     ]:
         commands.add_parser(k, help=helptext)
+    autostart = commands.add_parser("autostart", help="Manage macOS login startup for this user")
+    autostart.add_argument("command", choices=["install", "status", "remove"])
     bridge = commands.add_parser("antigravity", help="Manage optional desktop integration")
     bridge.add_argument("command", choices=["install", "status", "remove"])
     bridge.add_argument(
@@ -213,13 +215,20 @@ def main():
             return
         args = parser.parse_args()
         k = args.action
+        if k != "demo":
+            validate_location()
         if k == "init":
             result = {"policy": str(initialize()), "backend": policy()["backend"]}
         elif k == "doctor":
             validate_location()
+            from .desktop import load
+
             cfg = policy()
+            profile = load(HOME)
             result = dict(
                 backend=cfg["backend"],
+                language=profile["language"],
+                mcp_server=profile["server_name"],
                 model=cfg["model"],
                 sqlite=sqlite3.sqlite_version,
                 configured_for_ssh=bool(cfg["ssh_host"]),
@@ -243,6 +252,10 @@ def main():
 
             stdio()
             return
+        elif k == "autostart":
+            from .autostart import configure
+
+            result = configure(args.command)
         elif k == "antigravity":
             from .antigravity import configure
 

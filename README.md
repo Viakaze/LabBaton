@@ -1,5 +1,9 @@
 # LabBaton
 
+**Install with an AI agent.** Ask your agent to read [AI_INSTALL.md](AI_INSTALL.md) and install LabBaton for you. Send it this repository’s URL and the prompt below.
+
+> Read AI_INSTALL.md at the root of the linked repository. Install LabBaton in its own virtual environment and run the offline demo. Leave my current services and projects untouched. Report what passed before connecting any live accounts or servers.
+
 [简体中文](README.zh-CN.md) · [Install and run](docs/guide.md) · [AI installation guide](AI_INSTALL.md) · [MIT](LICENSE)
 
 LabBaton lets a lead agent coordinate Codex tasks and optional experiments on a Linux GPU host. A local queue keeps the task, evidence and review decision together, even across conversations.
@@ -48,6 +52,8 @@ The first run creates a private policy under `~/.local/share/labbaton/`. The def
 | Separate execution from review | Dependent tasks wait for acceptance. Inspect reports, inputs, receipts and artifacts before deciding. |
 | Run remote experiments | Opt in to one SSH target. Review the frozen manifest before submission. Track a supervisor PID, fetch small results and leave large checkpoints on the host. |
 | Resume a project | SQLite stores work IDs, dependencies, events and research decisions. Reconcile ambiguous jobs by ID before retrying. |
+
+**Keep personal settings outside the checkout.** Choose a model, SSH target, local skill and dashboard language in one private state directory. macOS users can opt into startup at login and recovery after a crash. See [private settings and login startup](docs/guide.md#keep-personal-settings-in-one-private-directory).
 
 ## Connect a lead agent
 

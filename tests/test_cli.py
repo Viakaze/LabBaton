@@ -93,6 +93,35 @@ class CLITest(unittest.TestCase):
                 proc.terminate()
             proc.communicate(timeout=5)
 
+    def test_detached_hook_cannot_create_or_redirect_state(self):
+        state = self.root / "state"
+        payload = {
+            "hookEventName": "PostToolUse",
+            "rootConversationId": "example",
+            "toolCall": {"name": "mcp_labbaton_submit_task", "args": {"request_id": "example"}},
+        }
+
+        def invoke_hook():
+            result = subprocess.run(
+                [sys.executable, "-m", "labbaton.notify", "hook"],
+                env=self.env,
+                input=json.dumps(payload),
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=True,
+            )
+            self.assertEqual(json.loads(result.stdout), {})
+
+        invoke_hook()
+        self.assertFalse(state.exists())
+        self.invoke("init")
+        external = self.root / "external"
+        external.mkdir()
+        (state / "notify").symlink_to(external, target_is_directory=True)
+        invoke_hook()
+        self.assertFalse(list(external.iterdir()))
+
     def test_bad_ssh_policy(self):
         base = self.root / "policy.json"
         with patch.object(config, "HOME", self.root):

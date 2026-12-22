@@ -5,7 +5,7 @@ import os
 import re
 from pathlib import Path
 
-HOME = Path(os.environ.get("LABBATON_HOME", "~/.local/share/labbaton")).expanduser().absolute()
+HOME = Path(os.environ.get("LABBATON_HOME", "~/.local/share/labbaton")).expanduser()
 SOCKET = str(HOME / "control.sock")
 DEFAULTS = {
     "backend": "demo",
@@ -23,12 +23,38 @@ DEFAULTS = {
 
 
 def validate_location():
+    if not HOME.is_absolute() or ".." in HOME.parts:
+        raise ValueError("LABBATON_HOME must be an absolute private directory")
+    if any(
+        (path / ".git").exists() or (path / ".git").is_symlink()
+        for path in (HOME.resolve(), *HOME.resolve().parents)
+    ):
+        raise ValueError("Keep LABBATON_HOME outside Git repositories")
+    if (HOME / "REHEARSAL_ONLY").exists():
+        raise ValueError("A rehearsal copy cannot be used as live state")
     if HOME.is_symlink() or HOME.resolve() in (Path.home().resolve(), Path("/")):
         raise ValueError("Choose a dedicated LabBaton state directory")
     if HOME.exists() and (
         not HOME.is_dir() or HOME.stat().st_uid != os.getuid() or HOME.stat().st_mode & 0o077
     ):
         raise ValueError("Use a private state directory owned by you with mode 0700")
+    for name in (
+        "personal",
+        "notify",
+        "runs",
+        "backups",
+        "integration-backups",
+        "logs",
+        "ledger.db",
+        "ledger.db-wal",
+        "ledger.db-shm",
+        "daemon.lock",
+        "service.log",
+        "control.sock",
+    ):
+        item = HOME / name
+        if item.is_symlink() or (item.is_file() and item.stat().st_nlink != 1):
+            raise ValueError("Unexpected link inside private state")
     if len(os.fsencode(SOCKET)) > 102:
         raise ValueError("Unix socket path too long. Set LABBATON_HOME to a shorter private path")
 
@@ -53,6 +79,8 @@ def policy():
     path = HOME / "policy.json"
     if not path.is_file() or path.is_symlink():
         raise ValueError("Run labbaton init in this environment first")
+    if path.stat().st_nlink != 1 or path.stat().st_uid != os.getuid():
+        raise ValueError("Use a private policy file owned by you, without hard links")
     loaded = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(loaded, dict) or loaded.keys() - DEFAULTS.keys():
         raise ValueError("Invalid policy or unknown setting")

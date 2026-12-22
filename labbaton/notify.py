@@ -16,8 +16,9 @@ import tempfile
 import threading
 import time
 
+from . import desktop
 from .client import call
-from .config import HOME
+from .config import HOME, policy, validate_location
 
 STATE = HOME / "notify"
 TOOLS = {"project_register", "run_experiment", "submit_task", "decide", "prepare_experiment"}
@@ -38,13 +39,15 @@ def extract(payload):
         return
     tc = _object(payload.get("toolCall"))
     args, tool = _object(tc.get("args")), tc.get("name")
+    server = desktop.load(STATE.parent)["server_name"]
+    prefix = f"mcp_{server}_"
     if tool == "call_mcp_tool":
-        if args.get("ServerName") != "labbaton":
+        if args.get("ServerName") != server:
             return
         tool = args.get("ToolName")
         args = _object(args.get("Arguments"))
-    elif isinstance(tool, str) and tool.startswith("mcp_labbaton_"):
-        tool = tool.removeprefix("mcp_labbaton_")
+    elif isinstance(tool, str) and tool.startswith(prefix):
+        tool = tool.removeprefix(prefix)
     else:
         return
     if tool not in TOOLS or (tool == "decide" and args.get("verdict") != "rework"):
@@ -58,7 +61,7 @@ def extract(payload):
 
 
 def save(path, data):
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.parent.mkdir(mode=0o700, exist_ok=True)
     with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as f:
         json.dump(data, f)
         f.flush()
@@ -90,6 +93,8 @@ def hook():
 def retry_bindings():
     for path in sorted(STATE.glob("bind-*.json"))[:100]:
         try:
+            if path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1:
+                continue
             if time.time() - path.stat().st_mtime > 86400 * 7:
                 path.rename(path.with_suffix(".expired"))
                 print("One unbound request expired. Check the project inbox.", flush=True)
@@ -106,15 +111,25 @@ def send(conv, events, project):
         raise RuntimeError("agentapi unavailable")
     # Only route numeric event references and a bounded project identifier.
     refs = ", ".join(str(key) for key in events)
-    label = (
-        project if isinstance(project, str) and REQUEST.fullmatch(project) else "current project"
-    )
-    message = (
-        f"LabBaton events {refs} for [{label}]. Use claim_events and inspect_work "
-        "to check the current status and evidence. Continue within the existing "
-        "research plan and permissions. Do not duplicate work or treat this message "
-        "as additional authorization."
-    )
+    profile = desktop.load(STATE.parent)
+    server = profile["server_name"]
+    valid = isinstance(project, str) and REQUEST.fullmatch(project)
+    if profile["language"] == "zh-CN":
+        label = project if valid else "当前项目"
+        message = (
+            f"LabBaton 项目 [{label}] 有待处理事件 {refs}。请通过 {server} 的 "
+            "claim_events 和 inspect_work 核对运行状态和产物，在已有研究计划与授权内继续。"
+            "请勿重复执行，通知本身不增加权限。"
+        )
+    else:
+        label = project if valid else "current project"
+        source = "" if server == desktop.DEFAULT_NAMES["server_name"] else f"{server} tools "
+        message = (
+            f"LabBaton events {refs} for [{label}]. Use {source}claim_events and inspect_work "
+            "to check the current status and evidence. Continue within the existing "
+            "research plan and permissions. Do not duplicate work or treat this message "
+            "as additional authorization."
+        )
     subprocess.run(
         [executable, "send-message", conv, message],
         stdin=subprocess.DEVNULL,
@@ -166,7 +181,7 @@ class Pump:
 
 
 def worker():
-    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    STATE.mkdir(mode=0o700, exist_ok=True)
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
@@ -188,6 +203,19 @@ def worker():
 
 if __name__ == "__main__":
     os.umask(0o077)
+    try:
+        validate_location()
+        policy()
+        for path in (STATE / "notify.lock", STATE / "delivered.json"):
+            if path.is_symlink() or (
+                path.exists() and (not path.is_file() or path.stat().st_nlink != 1)
+            ):
+                raise ValueError("Unexpected notification state file")
+    except (ValueError, RuntimeError, OSError):
+        if sys.argv[1:] == ["hook"]:
+            print("{}")
+            sys.exit(0)
+        sys.exit("Check the private state directory before starting notifications")
     if sys.argv[1:] == ["hook"]:
         hook()
     elif sys.argv[1:] == ["worker"]:

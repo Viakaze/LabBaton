@@ -17,7 +17,7 @@ labbaton --version
 labbaton demo
 ```
 
-Install from the checked-out source, including the dot after `install`. For an offline install with a wheel built on another machine, use `python -m pip install --no-index /path/to/labbaton-0.1.0-py3-none-any.whl`. Build one with `python -m pip wheel --no-deps . -w dist`.
+Install from the checked-out source, including the dot after `install`. For an offline install with a wheel built on another machine, use `python -m pip install --no-index /path/to/labbaton-0.2.0-py3-none-any.whl`. Build one with `python -m pip wheel --no-deps . -w dist`.
 
 `demo` uses disposable storage, verifies deduplication and exercises two simulated turns including rework. It should report `accepted`, `same_thread: true` and zero remote calls. It does not evaluate research quality.
 
@@ -33,7 +33,31 @@ labbaton tools
 
 The default state directory is `~/.local/share/labbaton`. To override it, export `LABBATON_HOME` as a short, dedicated absolute path **outside repositories** before initialization. Use the same variable in every client shell. The directory must be private to your user (0700). Initialization preserves existing settings. Keep the whole directory private.
 
-`doctor` checks local paths and policy without invoking Codex or SSH. `start` detaches the service for this login. Use `serve` instead for foreground operation under a process manager. Automatic login startup is not installed. Run `start` after reboot. The dashboard path printed by `status` points to a local HTML file, refreshed every 30 seconds when unfiltered.
+`doctor` checks local paths and policy without invoking Codex or SSH. `start` detaches the service for this login. Use `serve` instead for foreground operation under a process manager. Login startup is opt-in. The dashboard path printed by `status` points to a local HTML file, refreshed every 30 seconds when unfiltered.
+
+### Keep personal settings in one private directory
+
+`LABBATON_HOME` holds `policy.json`, optional `personal/` overrides, the ledger, workspaces, backups, logs and dashboard. Starting with 0.2.0, initialization and service startup reject state directories inside Git worktrees. Use a regular installation in a stable environment so edits to a checkout cannot change a running worker. SSH and Codex retain their own credentials. Desktop clients require separate registration files and a copy of the skill. Keep those files private as well.
+
+For a Chinese dashboard and notifications, create `personal/desktop.json` under the private directory before the first start. English is the default.
+
+```json
+{"language": "zh-CN"}
+```
+
+Optional keys `server_name`, `skill_name` and `events_name` control MCP, skill and event registration names. Defaults are `labbaton`, `labbaton` and `labbaton-events`. Use up to 63 ASCII letters, numbers, underscores or hyphens, starting with a letter or number. A full `personal/SKILL.md` overrides the packaged skill. Set its YAML `name` to match `skill_name`. Installation copies it into the desktop client. After changing language or skill contents, reinstall the integration, restart the idle daemon and reload the client. Remove registrations under the old names before renaming them. Avoid using two schedulers on one GPU.
+
+### Optional macOS login startup
+
+From a GUI login, run the commands below after initialization in place of manual `start`. If a detached daemon is already running, wait for work to finish, run `labbaton stop` and verify exit first. The last command checks actual queue readiness.
+
+```sh
+labbaton autostart install
+labbaton autostart status
+labbaton status
+```
+
+One managed instance per macOS user is supported. The LaunchAgent binds the current interpreter and state directory. It does not read shell startup scripts. Prefer an absolute path for Codex. Logs stay under the private `logs/` directory. The agent retries abnormal exits. To resume after an intentional stop, run `autostart install` again. Before moving, upgrading or uninstalling, run `labbaton stop` when idle and then `labbaton autostart remove` once the daemon exits. This preserves research data. On Linux use `labbaton serve` with a process manager of your choice.
 
 ## 3. A complete first task
 
@@ -170,6 +194,8 @@ To uninstall, finish active work first. Remove integrations from the same enviro
 ```sh
 labbaton antigravity remove
 labbaton stop
+# Only for a managed macOS installation
+# labbaton autostart remove
 python -m pip uninstall labbaton
 ```
 

@@ -3,8 +3,10 @@
 import json
 import sys
 
+from . import __version__, desktop
 from .api import TOOLS
 from .client import call
+from .config import HOME
 
 
 def handle(method, p):
@@ -14,7 +16,7 @@ def handle(method, p):
         return dict(
             protocolVersion=v if v in known else known[-1],
             capabilities={"tools": {}},
-            serverInfo=dict(name="labbaton", version="0.1.0"),
+            serverInfo=dict(name=desktop.load(HOME)["server_name"], version=__version__),
             instructions="Use project_brief to resume. Review every experiment manifest before run_experiment. Check receipts with inspect_work.",
         )
     if method == "ping":

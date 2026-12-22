@@ -204,7 +204,10 @@ class CodexWorkerTests(unittest.TestCase):
 
     def test_demo_has_no_subprocess(self):
         policy = {"backend": "demo", "model": "demo"}
-        emit = lambda event, data: self.logs.append((event, data))
+
+        def emit(event, data):
+            self.logs.append((event, data))
+
         with patch.object(cw.shutil, "which", side_effect=AssertionError("demo looked for a CLI")):
             info = cw.capabilities(policy)
             self.assertEqual(info["model"], "demo")

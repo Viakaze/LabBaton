@@ -17,7 +17,7 @@ labbaton --version
 labbaton demo
 ```
 
-安装命令末尾的点代表当前源码目录。构建时 pip 可能下载工具。离线安装可预先在联网机器上执行 `python -m pip wheel --no-deps . -w dist`，把生成的 wheel 转移到目标机，再运行 `python -m pip install --no-index /path/to/labbaton-0.1.0-py3-none-any.whl`。
+安装命令末尾的点代表当前源码目录。构建时 pip 可能下载工具。离线安装可预先在联网机器上执行 `python -m pip wheel --no-deps . -w dist`，把生成的 wheel 转移到目标机，再运行 `python -m pip install --no-index /path/to/labbaton-0.2.0-py3-none-any.whl`。
 
 `demo` 在一次性临时目录中验证两轮模拟执行、重复提交去重和同线程返工。成功输出应有 `accepted`、`same_thread: true` 和零次远端调用。此时没有进行科学实验或推理。
 
@@ -33,7 +33,31 @@ labbaton tools
 
 默认目录为 `~/.local/share/labbaton`。如需自定义，请在初始化前将 `LABBATON_HOME` 设成简短、独立、**位于所有代码仓库之外**的绝对路径。后续所有客户端保持一致。目录需归当前用户所有且权限为 0700。重复初始化不会覆盖已有策略。
 
-`doctor` 只检查本机环境与策略。`start` 启动当前用户的后台进程，`serve` 可供进程管理器以前台方式启动。安装器不会自动修改登录项，重启后再次执行 `start` 即可。用浏览器打开 `status` 返回的 dashboard 路径，可筛选任务。未筛选时每 30 秒重载一次。
+`doctor` 只检查本机环境与策略。`start` 启动当前用户的后台进程，`serve` 可供进程管理器以前台方式启动。默认不修改登录项。用浏览器打开 `status` 返回的 dashboard 路径，可筛选任务。未筛选时每 30 秒重载一次。
+
+### 一个私有目录管理个人设置
+
+`LABBATON_HOME` 集中保存 `policy.json`、可选的 `personal/`、账本、任务工作区、备份、日志和看板。从 0.2.0 起，初始化与服务启动会拒绝 Git 工作区内的状态目录。程序通过普通安装与开发目录分离，请勿用可编辑安装运行长期任务。SSH 和 Codex 继续管理各自的凭据，桌面集成会在客户端要求的位置写入注册项和 Skill 副本。不要提交这些文件。
+
+需要中文看板和通知时，在私有目录新建 `personal/desktop.json`，填入以下内容。该步骤可在第一次启动前完成。
+
+```json
+{"language": "zh-CN"}
+```
+
+可选键 `server_name`、`skill_name`、`events_name` 分别控制 MCP、Skill 和事件集成名称。默认依次为 `labbaton`、`labbaton`、`labbaton-events`，名称仅用字母、数字、下划线和短横线，首位为字母或数字，最多 63 个字符。若需自定义主控规则，将完整的 Skill 写入 `personal/SKILL.md`，文件开头的 YAML 中 `name` 必须与 `skill_name` 一致。安装器会将它复制到桌面客户端。文件或语言更新后重新执行集成安装，空闲时重启服务并重新加载客户端。改名时先移除旧注册。不要让两个调度器同时使用同一张 GPU。
+
+### macOS 可选登录启动
+
+图形登录用户在初始化后可用以下命令代替手动 `start`。若已启动独立进程，等任务结束后执行 `labbaton stop` 并确认退出。安装后检查最后一条命令确实返回队列状态。
+
+```sh
+labbaton autostart install
+labbaton autostart status
+labbaton status
+```
+
+每个 macOS 用户可托管一个实例。登录启动项绑定当前解释器和状态目录，启动时不加载终端配置，建议为 Codex 填写绝对路径。日志位于私有目录内的 `logs/`。异常退出后系统会尝试拉起，主动停止后可再次执行 `autostart install`。移动环境、升级或卸载前，先在空闲时执行 `labbaton stop`，退出后再执行 `labbaton autostart remove`。该操作保留研究数据。Linux 用户可使用 `labbaton serve` 交由自己的进程管理器托管。
 
 ## 3. 跑通第一个任务
 
@@ -174,6 +198,8 @@ labbaton call inspect_work '{"work_id":"WORK_ID","tail":30}'
 ```sh
 labbaton antigravity remove
 labbaton stop
+# macOS 仅在启用过登录启动时执行
+# labbaton autostart remove
 python -m pip uninstall labbaton
 ```
 

@@ -1,7 +1,7 @@
 """MCP tools and the daemon's shared input validation schema."""
 
 S = {"type": "string"}
-I = {"type": "integer"}
+INTEGER = {"type": "integer"}
 A = {"type": "array", "items": S}
 TOOLS = {}
 
@@ -54,7 +54,7 @@ tool(
     outputs=A,
     args=A,
     depends_on=A,
-    min_free_mib=I,
+    min_free_mib=INTEGER,
     source_work_id=S,
 )
 tool(
@@ -69,7 +69,7 @@ tool(
     "inspect_work",
     "Read work, report or remote receipt. Positive tail requests remote log lines.",
     "work_id",
-    tail=I,
+    tail=INTEGER,
 )
 tool(
     "claim_events",

@@ -20,11 +20,14 @@ from . import codex_worker as cx
 from . import gpu_worker as gpu
 from .api import TOOLS
 from .config import HOME, SOCKET, policy, validate_location
+from .desktop import load as desktop_profile
+from .localization import dashboard_text
 
 BASE = Path(__file__).resolve().parent
 mutex = threading.RLock()
 stops = {}
 active = set()
+dashboard_language = "en"
 
 
 def stamp():
@@ -127,7 +130,7 @@ def validate(method, a):
                 "Invalid " + key,
             )
         if spec["type"] == "integer":
-            require(type(value) == int, "Invalid " + key)
+            require(type(value) is int, "Invalid " + key)
         if "enum" in spec:
             require(value in spec["enum"], "Invalid " + key)
     for k in ("project", "request_id", "work_id", "source_work_id"):
@@ -136,7 +139,8 @@ def validate(method, a):
 
 
 def init():
-    global db
+    global db, dashboard_language
+    dashboard_language = desktop_profile(HOME)["language"]
     HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
     if HOME.stat().st_mode & 0o077:
         raise ValueError("Use a private state directory with mode 0700")
@@ -154,6 +158,11 @@ def init():
     with db:
         query("create index if not exists by_state on work(state)")
         for w in works():
+            if w.get("legacy_remote"):
+                require(
+                    w["state"] in ("review", "accepted", "rejected", "failed", "cancelled"),
+                    "Unresolved archived job. Finish it in the source installation first.",
+                )
             if w["kind"] == "codex" and w["state"] in ("running", "cancelling"):
                 w["error"] = (
                     "Interrupted during execution. Check the workspace and thread before retrying."
@@ -264,7 +273,7 @@ def save(w, state=None):
 
 def dashboard():
     template = Path(__file__).with_name("dashboard.html").read_text()
-    states = {"review": "awaiting review", "submitted": "awaiting receipt"}
+    template, states = dashboard_text(template, dashboard_language)
     rows = []
     for r in query("select body from work order by updated desc,rowid desc limit 250"):
         w = json.loads(r[0])
@@ -463,6 +472,8 @@ def mutate(m, a):
         query("update projects set paused=? where id=?", int(a["action"] == "pause"), name)
         return project(name)
     w = work(a["work_id"])
+    if w.get("legacy_remote") and m in ("run_experiment", "control"):
+        raise ValueError("An archived job cannot be submitted, cancelled or reconciled")
     if m == "run_experiment":
         require(
             w["kind"] == "gpu" and policy()["ssh_host"] == w["manifest"]["ssh_host"],
@@ -551,8 +562,18 @@ def dispatch(m, a):
         with tx():
             w = work(a["work_id"])
         if w["kind"] == "gpu" and a.get("tail", 0) > 0 and w.get("sent_at"):
-            with gpu.target(w["manifest"]["ssh_host"]):
-                w["log_tail"] = gpu.logs(w["id"], min(500, a["tail"]))
+            limit = min(500, a["tail"])
+            if w.get("legacy_remote"):
+                # Archived job IDs are outside this worker's receipt namespace.
+                log = folder(w) / "output.log"
+                if log.is_file() and not log.is_symlink():
+                    w["log_tail"] = "\n".join(log.read_text(errors="replace").splitlines()[-limit:])
+                    w["log_source"] = "archive"
+                else:
+                    w["log_source"] = "unavailable"
+            else:
+                with gpu.target(w["manifest"]["ssh_host"]):
+                    w["log_tail"] = gpu.logs(w["id"], limit)
         if w["kind"] == "codex" and (folder(w) / "report.md").exists():
             w["report"] = (folder(w) / "report.md").read_text()[:60000]
         return w

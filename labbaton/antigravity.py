@@ -4,16 +4,18 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import shlex
 import sys
 import tempfile
 from pathlib import Path
 
+from . import desktop
 from .config import HOME
 from .notify import TOOLS
 
-NAME = "labbaton"
-EVENTS = "labbaton-events"
+NAME = desktop.DEFAULT_NAMES["server_name"]
+EVENTS = desktop.DEFAULT_NAMES["events_name"]
 SKILL = Path(__file__).with_name("SKILL.md")
 ROOT = Path.home() / ".gemini" / "config"
 MCP_FILE = "mcp_config.json"
@@ -21,36 +23,44 @@ SKILL_FILE = f"skills/{NAME}/SKILL.md"
 HOOKS_FILE = "hooks.json"
 SIDECAR_FILE = f"sidecars/{EVENTS}/sidecar.json"
 APP_FILE = "config.json"
-SECTIONS = {
-    MCP_FILE: ("mcpServers", NAME),
-    HOOKS_FILE: (None, EVENTS),
-    APP_FILE: ("sidecars", EVENTS),
-}
+
+
+def _skill(names):
+    raw = desktop.personal_file(HOME, "SKILL.md")
+    if raw is None:
+        text = SKILL.read_text(encoding="utf-8")
+        text = text.replace("name: labbaton\n", f"name: {names['skill_name']}\n", 1)
+        return text.replace("`labbaton` MCP", f"`{names['server_name']}` MCP").encode()
+    lines = raw.decode("utf-8-sig").splitlines()
+    if not lines or lines[0] != "---" or "---" not in lines[1:]:
+        raise ValueError("personal/SKILL.md needs YAML front matter")
+    header = lines[1 : lines.index("---", 1)]
+    keys = [line.partition(":")[2].strip() for line in header if re.match(r"^name\s*:", line)]
+    name = names["skill_name"]
+    if len(keys) != 1 or keys[0] not in (name, f'"{name}"', f"'{name}'"):
+        raise ValueError("personal/SKILL.md name must match skill_name")
+    return raw
 
 
 def _encode(obj):
     return (json.dumps(obj, ensure_ascii=False, indent=2) + "\n").encode()
 
 
-def _object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"Duplicate key in Antigravity JSON: {key}")
-        result[key] = value
-    return result
-
-
 def _load(raw):
-    obj = json.loads(raw, object_pairs_hook=_object)
+    obj = json.loads(raw, object_pairs_hook=desktop.unique_keys)
     if not isinstance(obj, dict):
         raise ValueError("Expected a JSON object in Antigravity settings")
     return obj
 
 
 def _read(path):
-    if path.is_symlink():
-        raise RuntimeError(f"Refusing to edit a symbolic link: {path.name}")
+    if ROOT in path.parents and (
+        ROOT.parent.is_symlink()
+        or any(x.is_symlink() for x in path.parents if x == ROOT or ROOT in x.parents)
+    ):
+        raise RuntimeError("Unexpected linked Antigravity settings directory")
+    if path.is_symlink() or (path.exists() and (not path.is_file() or path.stat().st_nlink != 1)):
+        raise RuntimeError(f"Expected a regular, unlinked settings file: {path.name}")
     return path.read_bytes() if path.exists() else None
 
 
@@ -66,7 +76,9 @@ def _write(path, raw):
     os.replace(handle.name, path)
 
 
-def _settings():
+def _settings(names, language, skill_file, sidecar_file, remove):
+    zh = language == "zh-CN"
+    server = names["server_name"]
     env = {"LABBATON_HOME": str(HOME)}
     cmd = [sys.executable, "-I", "-m", "labbaton.notify"]
     hook = shlex.join(["env", f"LABBATON_HOME={HOME}", *cmd, "hook"])
@@ -78,11 +90,13 @@ def _settings():
             "env": env,
             "eager": True,
         },
-        SKILL_FILE: SKILL.read_bytes(),
-        SIDECAR_FILE: _encode(
+        skill_file: None if remove else _skill(names),
+        sidecar_file: _encode(
             {
-                "display_name": "LabBaton notifications",
-                "description": "Deliver pending event IDs to the originating conversation.",
+                "display_name": "LabBaton 通知" if zh else "LabBaton notifications",
+                "description": "把待处理任务的事件编号发送到原会话。"
+                if zh
+                else "Deliver pending event IDs to the originating conversation.",
                 "command": cmd[0],
                 "args": [*cmd[1:], "worker"],
                 "env": env,
@@ -92,7 +106,7 @@ def _settings():
         HOOKS_FILE: {
             "PostToolUse": [
                 {
-                    "matcher": f"^(call_mcp_tool|mcp_labbaton_({tools}))$",
+                    "matcher": f"^(call_mcp_tool|mcp_{server}_({tools}))$",
                     "hooks": [{"type": "command", "command": hook, "timeout": 8}],
                 }
             ]
@@ -101,10 +115,10 @@ def _settings():
     }
 
 
-def _part(key, raw):
-    if raw is None or key not in SECTIONS:
+def _part(key, raw, sections):
+    if raw is None or key not in sections:
         return raw
-    section, name = SECTIONS[key]
+    section, name = sections[key]
     doc = _load(raw)
     mapping = doc.get(section, {}) if section else doc
     if not isinstance(mapping, dict) or (name in mapping and not isinstance(mapping[name], dict)):
@@ -118,10 +132,10 @@ def _digest(part):
     return hashlib.sha256(part).hexdigest()
 
 
-def _merge(key, raw, desired, meta):
-    if key not in SECTIONS:
+def _merge(key, raw, desired, meta, sections):
+    if key not in sections:
         return desired
-    section, name = SECTIONS[key]
+    section, name = sections[key]
     doc = {} if raw is None else _load(raw)
     mapping = doc.setdefault(section, {}) if section else doc
     if desired is None:
@@ -139,6 +153,8 @@ def _apply(changes, before):
     """Keep local backups private. Restore only our own writes on partial failure."""
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     backup = HOME / "integration-backups" / stamp
+    if backup.parent.is_symlink():
+        raise RuntimeError("Refusing to back up into a linked directory")
     backup.mkdir(mode=0o700, parents=True, exist_ok=False)
     for path in changes:
         if before[path] is not None:
@@ -167,10 +183,28 @@ def configure(action: str, notifications: bool = False) -> dict:
         raise ValueError("Notifications can only be enabled during installation")
     if action == "install" and not (HOME / "policy.json").is_file():
         raise ValueError("Initialize LabBaton before installing the Antigravity integration")
+    if HOME.is_symlink():
+        raise RuntimeError("Use a private state directory without a symbolic link")
     receipt = HOME / "antigravity.json"
     previous = _read(receipt)
     managed = _load(previous) if previous is not None else {}
-    desired = _settings()
+    # Pre-customization receipts always used the default registration.
+    registered = desktop.validate_names(managed.get(MCP_FILE, {}).get("registration", {}))
+    if action == "remove":
+        names, language = registered, "en"
+    else:
+        names = desktop.load(HOME)
+        language = names.pop("language")
+        if managed and names != registered:
+            raise RuntimeError("Registration names changed. Remove the old integration first.")
+    skill_file = f"skills/{names['skill_name']}/SKILL.md"
+    sidecar_file = f"sidecars/{names['events_name']}/sidecar.json"
+    sections = {
+        MCP_FILE: ("mcpServers", names["server_name"]),
+        HOOKS_FILE: (None, names["events_name"]),
+        APP_FILE: ("sidecars", names["events_name"]),
+    }
+    desired = _settings(names, language, skill_file, sidecar_file, action == "remove")
     before = {receipt: previous}
     changes = {}
     keys = list(desired)
@@ -180,14 +214,12 @@ def configure(action: str, notifications: bool = False) -> dict:
         for key in keys:
             meta = managed.get(key)
             if meta is None and (
-                action == "remove" or (key not in (MCP_FILE, SKILL_FILE) and not notifications)
+                action == "remove" or (key not in (MCP_FILE, skill_file) and not notifications)
             ):
                 continue
             path = ROOT / key
-            if any(parent.is_symlink() for parent in path.parents if ROOT in parent.parents):
-                raise RuntimeError(f"Unexpected linked parent for {key}")
             raw = before[path] = _read(path)
-            part = _part(key, raw)
+            part = _part(key, raw, sections)
             if part is not None:
                 # The desktop app can toggle this flag independently.
                 toggled = (
@@ -204,11 +236,13 @@ def configure(action: str, notifications: bool = False) -> dict:
                 value = None
             else:
                 if meta is None:
-                    section = SECTIONS.get(key, (None, None))[0]
+                    section = sections.get(key, (None, None))[0]
                     meta = managed[key] = {
                         "had_file": raw is not None,
                         "had_section": bool(section and raw is not None and section in _load(raw)),
                     }
+                if key == MCP_FILE and names != desktop.DEFAULT_NAMES:
+                    meta["registration"] = names
                 value = desired[key]
                 if key == APP_FILE and not notifications:
                     # Preserve a manual disable, even when upgrading the integration.
@@ -218,7 +252,7 @@ def configure(action: str, notifications: bool = False) -> dict:
                 meta["digest"] = _digest(value)
                 if part == value:
                     continue
-            changes[path] = _merge(key, raw, value, meta)
+            changes[path] = _merge(key, raw, value, meta, sections)
         new_receipt = _encode(managed) if managed else None
         if new_receipt != previous:
             changes[receipt] = new_receipt
@@ -229,10 +263,10 @@ def configure(action: str, notifications: bool = False) -> dict:
     def matches(key):
         if key not in managed:
             return False
-        return _part(key, _read(ROOT / key)) == desired[key]
+        return _part(key, _read(ROOT / key), sections) == desired[key]
 
     if action == "remove":
-        for key in (SIDECAR_FILE, SKILL_FILE):
+        for key in (sidecar_file, skill_file):
             if ROOT / key in changes:
                 try:
                     (ROOT / key).parent.rmdir()
@@ -240,8 +274,8 @@ def configure(action: str, notifications: bool = False) -> dict:
                     pass
     return {
         "mcp": matches(MCP_FILE),
-        "skill": matches(SKILL_FILE),
-        "notifications": all(matches(k) for k in (HOOKS_FILE, SIDECAR_FILE, APP_FILE)),
+        "skill": matches(skill_file),
+        "notifications": all(matches(k) for k in (HOOKS_FILE, sidecar_file, APP_FILE)),
         "managed": bool(managed),
         "changes": [str(p.relative_to(ROOT)) for p in changes if p != receipt],
         "backup": backup,

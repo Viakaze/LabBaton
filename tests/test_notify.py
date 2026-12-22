@@ -26,7 +26,8 @@ class BridgeTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name)
+        self.root = Path(tmp.name) / "notify"
+        self.root.mkdir()
         state = patch.object(notify, "STATE", self.root)
         state.start()
         self.addCleanup(state.stop)
